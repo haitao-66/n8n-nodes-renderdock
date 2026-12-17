@@ -1,0 +1,306 @@
+{
+  "name": "Invoice PDF from form submission",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### How it works\nThis workflow turns a simple web form into a branded PDF invoice. When someone submits the form (invoice number, client, line item, quantity, unit price), the workflow merges the form data with your seller details from \"Invoice settings\", calculates subtotal, tax and total in the \"Build invoice data\" code node, and asks RenderDock to render a print-ready A4 PDF using a built-in Handlebars invoice template. The finished file is saved to the folder you set in \"Invoice settings\".\n\n### Setup\n1. Install the community node n8n-nodes-renderdock (tested with v0.1.5; verified community node, available on n8n Cloud and self-hosted).\n2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the \"Render invoice PDF\" node.\n3. Open \"Invoice settings\" and replace the seller name, tagline, address, email, website, currency code (ISO 4217), tax rate, payment terms and output folder. The output folder must exist and be inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out). Create it before the first run.\n4. Open the Form Trigger URL or submit the form, and check the PDF in the output folder.\n\n### Customization\nAdd form fields to capture more line items, or replace the form with a Google Sheets trigger to generate invoices from rows. On n8n Cloud, replace the final disk node with Gmail, Google Drive or Send Email (the PDF binary property is named \"data\").",
+        "height": 440,
+        "width": 640,
+        "color": 1
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -560
+      ],
+      "id": "b0e301d1-cc84-47fe-a6ff-04af1c5ac0b6",
+      "name": "Overview note"
+    },
+    {
+      "parameters": {
+        "content": "## Collect invoice details\nForm Trigger collects the invoice fields. Invoice settings holds the seller details and defaults you edit.",
+        "height": 100,
+        "width": 500,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -115
+      ],
+      "id": "23a9f8da-8d61-440e-a102-6cbb64aaece6",
+      "name": "Section note - collect"
+    },
+    {
+      "parameters": {
+        "content": "## Build and render the invoice\nCode calculates totals and currency formats. RenderDock renders the Handlebars invoice template as a PDF.",
+        "height": 100,
+        "width": 500,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        520,
+        -115
+      ],
+      "id": "41427bf0-ee41-477c-a58f-c8003268ac34",
+      "name": "Section note - render"
+    },
+    {
+      "parameters": {
+        "content": "## Save the PDF\nThe rendered PDF binary is written to the output folder set in Invoice settings.",
+        "height": 100,
+        "width": 320,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        -115
+      ],
+      "id": "6477d327-a8ac-4d97-a76b-0a9f944847d7",
+      "name": "Section note - save"
+    },
+    {
+      "parameters": {
+        "formTitle": "Invoice request",
+        "formDescription": "Enter the invoice details. Submitting the form renders a branded PDF invoice.",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "invoiceNumber",
+              "fieldLabel": "Invoice number",
+              "placeholder": "INV-2026-0142",
+              "requiredField": true
+            },
+            {
+              "fieldName": "clientName",
+              "fieldLabel": "Client name",
+              "placeholder": "Lumen Analytics Ltd",
+              "requiredField": true
+            },
+            {
+              "fieldName": "clientEmail",
+              "fieldLabel": "Client email",
+              "placeholder": "billing@client.example",
+              "fieldType": "email"
+            },
+            {
+              "fieldName": "description",
+              "fieldLabel": "Line item description",
+              "placeholder": "Design retainer - November",
+              "requiredField": true
+            },
+            {
+              "fieldName": "quantity",
+              "fieldLabel": "Quantity",
+              "fieldType": "number",
+              "defaultValue": "1",
+              "requiredField": true
+            },
+            {
+              "fieldName": "unitPrice",
+              "fieldLabel": "Unit price",
+              "fieldType": "number",
+              "placeholder": "1200",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "61edb430-dd71-4098-a6c3-d745b9c2d0df",
+      "webhookId": "ca64be26-0e37-4936-afbf-79dadaf0a2ec",
+      "name": "Invoice request form"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4627c53b-9f0b-4f31-abba-a879e00a57fb",
+              "name": "sellerName",
+              "value": "Northwind Studio",
+              "type": "string"
+            },
+            {
+              "id": "b3ad485a-7fed-4255-a8f8-a68d02b0e0c2",
+              "name": "sellerTagline",
+              "value": "Design & engineering studio",
+              "type": "string"
+            },
+            {
+              "id": "89b8faea-55f0-44cd-aa73-7a0498fd3649",
+              "name": "sellerAddress",
+              "value": "1 Example Street, Berlin 10115, Germany",
+              "type": "string"
+            },
+            {
+              "id": "867fa561-08a4-4d1f-ab2a-8ef5d0f15bef",
+              "name": "sellerEmail",
+              "value": "billing@northwind.example",
+              "type": "string"
+            },
+            {
+              "id": "43a37060-8b82-4afa-ad87-cd308174e4f2",
+              "name": "sellerWebsite",
+              "value": "northwind.example",
+              "type": "string"
+            },
+            {
+              "id": "954fcab9-d132-4fa4-a170-5bf8c923add3",
+              "name": "currency",
+              "value": "USD",
+              "type": "string"
+            },
+            {
+              "id": "7a95f89c-0f5c-416a-acc7-b3368c24eba6",
+              "name": "taxRate",
+              "value": "8",
+              "type": "number"
+            },
+            {
+              "id": "8fc4a5f3-0d8f-4d7a-a6bc-44032badd7eb",
+              "name": "paymentTerms",
+              "value": "Bank transfer within 14 days.",
+              "type": "string"
+            },
+            {
+              "id": "f027e49b-af6e-4117-aca2-529387689b3d",
+              "name": "outputFolder",
+              "value": "/home/node/.n8n-files/renderdock-out",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "id": "321e9fca-8155-452b-a691-af08ca5e5e89",
+      "name": "Invoice settings"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Merge the submitted form fields with the settings coming from \"Invoice settings\".\nconst d = $input.first().json;\n\nconst quantity = Number(d.quantity) || 1;\nconst unitPrice = Number(d.unitPrice) || 0;\nconst taxRate = Number(d.taxRate) || 0;\nconst currency = String(d.currency || 'USD');\n\nconst money = (value) => {\n  try {\n    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value);\n  } catch (e) {\n    return currency + ' ' + value.toFixed(2);\n  }\n};\n\nconst subtotal = quantity * unitPrice;\nconst tax = subtotal * taxRate / 100;\nconst total = subtotal + tax;\n\nconst issuedDate = new Date();\nconst dueDate = new Date(issuedDate.getTime() + 14 * 24 * 60 * 60 * 1000);\nconst fmtDate = (date) => date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\n\nreturn [{\n  json: {\n    number: String(d.invoiceNumber),\n    issued: fmtDate(issuedDate),\n    dueDate: fmtDate(dueDate),\n    seller: {\n      name: d.sellerName,\n      tagline: d.sellerTagline,\n      address: String(d.sellerAddress || '').split('\\n').filter(Boolean),\n      email: d.sellerEmail,\n      website: d.sellerWebsite,\n    },\n    buyer: {\n      name: d.clientName,\n      email: d.clientEmail || '',\n    },\n    items: [{\n      description: d.description,\n      quantity: String(quantity),\n      unitPrice: money(unitPrice),\n      amount: money(subtotal),\n    }],\n    subtotal: money(subtotal),\n    taxLabel: 'Tax',\n    taxRate: taxRate + '%',\n    tax: tax > 0 ? money(tax) : '',\n    total: money(total),\n    paymentTerms: d.paymentTerms || '',\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "id": "76d03382-dfab-45c8-ad0e-0f6f4fded078",
+      "name": "Build invoice data"
+    },
+    {
+      "parameters": {
+        "resource": "template",
+        "template": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Invoice {{number}} · {{seller.name}}</title>\n<style>\n  @page { size: A4; margin: 16mm 16mm 14mm 16mm; }\n  html, body { margin: 0; padding: 0; }\n  body {\n    color: #191713;\n    font-family: \"Segoe UI\", \"Noto Sans CJK SC\", Arial, sans-serif;\n    font-size: 9.5pt;\n    line-height: 1.5;\n  }\n  @media screen {\n    body { background: #EFECE3; padding: 2.5rem 0; }\n    .doc { max-width: 794px; margin: 0 auto; background: #fff; padding: 2.4rem 2.6rem; box-shadow: 0 1px 3px rgba(25, 23, 19, .12); }\n  }\n  .invoice-head {\n    display: flex; justify-content: space-between; align-items: flex-start;\n    border-bottom: 2px solid #191713; padding-bottom: 1.1rem;\n  }\n  .brand-name { font-family: Georgia, \"Times New Roman\", serif; font-size: 17pt; font-weight: 600; margin: 0; letter-spacing: -.01em; }\n  .brand-meta { margin: .15rem 0 0; color: #5C574C; font-size: 8.5pt; }\n  .invoice-meta h1 { font-family: Georgia, \"Times New Roman\", serif; font-size: 22pt; font-weight: 600; margin: 0 0 .5rem; text-align: right; }\n  .meta-row { display: flex; justify-content: space-between; gap: 1.6rem; font-size: 8.5pt; }\n  .meta-row span:first-child { color: #5C574C; text-transform: uppercase; letter-spacing: .06em; font-size: 7.5pt; }\n  .parties { display: flex; gap: 3rem; margin: 1.4rem 0 0; }\n  .party { flex: 1; }\n  .party-label { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .08em; color: #5C574C; margin: 0 0 .3rem; }\n  .party-name { font-weight: 600; margin: 0 0 .15rem; }\n  .party p { margin: 0 0 .1rem; }\n  .items { width: 100%; border-collapse: collapse; margin: 1.2rem 0 0; }\n  .items th { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .08em; color: #5C574C; text-align: left; padding: .4rem .6rem .4rem 0; border-bottom: 2px solid #191713; }\n  .items th.num, .items td.num { text-align: right; }\n  .items td { padding: .5rem .6rem .5rem 0; border-bottom: 1px solid #D9D4C7; vertical-align: top; }\n  .item-note { display: block; color: #5C574C; font-size: 8.5pt; }\n  .totals { display: flex; justify-content: flex-end; margin-top: 1rem; }\n  .totals-table { width: 11.5rem; }\n  .totals-table p { display: flex; justify-content: space-between; margin: .2rem 0; font-size: 9pt; }\n  .totals-table p span:first-child { color: #5C574C; }\n  .totals-table .grand { border-top: 2px solid #191713; margin-top: .5rem; padding-top: .5rem; font-weight: 700; font-size: 11pt; }\n  .totals-table .grand span:last-child { color: #2E46A5; }\n  .due { text-align: right; color: #5C574C; font-size: 8.5pt; margin: .3rem 0 0; }\n  .notes { margin-top: 1.6rem; color: #5C574C; }\n  .notes-title { color: #191713; font-weight: 600; font-size: 8pt; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 .25rem; }\n  .doc-footer { margin-top: 1.8rem; padding-top: .6rem; border-top: 1px solid #D9D4C7; color: #8A857A; font-size: 8pt; }\n</style>\n</head>\n<body>\n<div class=\"doc\">\n\n  <header class=\"invoice-head\">\n    <div class=\"brand\">\n      <p class=\"brand-name\">{{seller.name}}</p>\n      <p class=\"brand-meta\">{{seller.tagline}}</p>\n    </div>\n    <div class=\"invoice-meta\">\n      <h1>Invoice</h1>\n      <div class=\"meta-row\"><span>Number</span><span>{{number}}</span></div>\n      <div class=\"meta-row\"><span>Issued</span><span>{{issued}}</span></div>\n      {{#if dueDate}}<div class=\"meta-row\"><span>Due</span><span>{{dueDate}}</span></div>{{/if}}\n    </div>\n  </header>\n\n  <section class=\"parties\">\n    <div class=\"party\">\n      <p class=\"party-label\">From</p>\n      <p class=\"party-name\">{{seller.name}}</p>\n      {{#each seller.address}}<p>{{this}}</p>{{/each}}\n      <p>{{seller.email}}</p>\n    </div>\n    <div class=\"party\">\n      <p class=\"party-label\">Billed to</p>\n      <p class=\"party-name\">{{buyer.name}}</p>\n      {{#each buyer.address}}<p>{{this}}</p>{{/each}}\n      {{#if buyer.email}}<p>{{buyer.email}}</p>{{/if}}\n    </div>\n  </section>\n\n  <table class=\"items\">\n    <thead>\n      <tr>\n        <th>Description</th>\n        <th class=\"num\">Qty</th>\n        <th class=\"num\">Unit price</th>\n        <th class=\"num\">Amount</th>\n      </tr>\n    </thead>\n    <tbody>\n      {{#each items}}\n      <tr>\n        <td>{{description}}{{#if note}}<span class=\"item-note\">{{note}}</span>{{/if}}</td>\n        <td class=\"num\">{{quantity}}</td>\n        <td class=\"num\">{{unitPrice}}</td>\n        <td class=\"num\">{{amount}}</td>\n      </tr>\n      {{/each}}\n    </tbody>\n  </table>\n\n  <section class=\"totals\">\n    <div>\n      <div class=\"totals-table\">\n        <p><span>Subtotal</span><span>{{subtotal}}</span></p>\n        {{#if tax}}\n        <p><span>{{taxLabel}} ({{taxRate}})</span><span>{{tax}}</span></p>\n        {{/if}}\n        <p class=\"grand\"><span>Total due</span><span>{{total}}</span></p>\n      </div>\n      {{#if dueDate}}<p class=\"due\">Payment due by {{dueDate}}</p>{{/if}}\n    </div>\n  </section>\n\n  {{#if notes}}\n  <section class=\"notes\">\n    <p class=\"notes-title\">Notes</p>\n    <p>{{notes}}</p>\n  </section>\n  {{/if}}\n\n  {{#if paymentTerms}}\n  <section class=\"notes\">\n    <p class=\"notes-title\">Payment</p>\n    <p>{{paymentTerms}}</p>\n  </section>\n  {{/if}}\n\n  <footer class=\"doc-footer\">\n    <p>{{seller.name}} · {{seller.website}} · {{seller.email}}</p>\n  </footer>\n\n</div>\n</body>\n</html>\n",
+        "additionalFields": {
+          "data": "={{ $json }}"
+        },
+        "format": "pdf",
+        "paper": "A4",
+        "filename": "={{ 'invoice-' + $json.number }}"
+      },
+      "type": "n8n-nodes-renderdock.renderdock",
+      "typeVersion": 1,
+      "position": [
+        780,
+        0
+      ],
+      "id": "04d9ee7e-8c2c-49f1-aa23-15c00a72d5c8",
+      "name": "Render invoice PDF"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Invoice settings').first().json.outputFolder + '/' + $json.filename }}",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "69e4fd31-24bf-4636-a0f3-a1354ee89640",
+      "name": "Save PDF to disk"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Invoice request form": {
+      "main": [
+        [
+          {
+            "node": "Invoice settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice settings": {
+      "main": [
+        [
+          {
+            "node": "Build invoice data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build invoice data": {
+      "main": [
+        [
+          {
+            "node": "Render invoice PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render invoice PDF": {
+      "main": [
+        [
+          {
+            "node": "Save PDF to disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "6149a973-248f-460b-a700-244d59c6c2b3",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

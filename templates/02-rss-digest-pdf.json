@@ -1,0 +1,259 @@
+{
+  "name": "Daily RSS digest as PDF",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### How it works\nThis workflow builds a daily newspaper-style PDF digest from any RSS feed. On schedule, it reads the feed configured in \"Digest settings\", keeps the newest items (10 by default), converts them into a Markdown digest with linked titles and dates, and asks RenderDock to render it as a clean A4 PDF. The PDF is saved to the folder set in \"Digest settings\".\n\n### Setup\n1. Install the community node n8n-nodes-renderdock (tested with v0.1.5; verified community node, available on n8n Cloud and self-hosted).\n2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the \"Render digest PDF\" node.\n3. Open \"Digest settings\": set feedUrl to any RSS feed (defaults to Hacker News), maxItems, digestTitle and outputFolder. The output folder must exist and be inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out). Create it before the first run.\n4. Execute the workflow once manually to test, then activate it.\n\n### Customization\nAdd more feeds by duplicating the RSS read step, or switch the schedule to weekly. On n8n Cloud, replace the final disk node with Gmail, Google Drive or Send Email (the PDF binary property is named \"data\").",
+        "height": 440,
+        "width": 640,
+        "color": 1
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -560
+      ],
+      "id": "3017223a-bf7f-43b0-ad27-a0e1847fff5a",
+      "name": "Overview note"
+    },
+    {
+      "parameters": {
+        "content": "## Fetch the feed\nReads the RSS feed on a schedule, then keeps only the newest items.",
+        "height": 100,
+        "width": 900,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -115
+      ],
+      "id": "400b3cfd-7457-483a-a379-84448973e79e",
+      "name": "Section note - fetch"
+    },
+    {
+      "parameters": {
+        "content": "## Build the digest\nTurns the RSS items into a Markdown list with links.",
+        "height": 100,
+        "width": 250,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        960,
+        -115
+      ],
+      "id": "7ea20654-cd28-40f5-a25f-337885dc0a4e",
+      "name": "Section note - build"
+    },
+    {
+      "parameters": {
+        "content": "## Render and save the PDF\nRenderDock renders the Markdown to PDF; the file is written to the output folder.",
+        "height": 100,
+        "width": 460,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        -115
+      ],
+      "id": "8e855bb7-afed-4c34-a4ef-30ff544b8d65",
+      "name": "Section note - render"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a5c4898c-10c6-4194-a5dd-1bd61e2a9629",
+      "name": "Daily schedule"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"feedUrl\": \"https://news.ycombinator.com/rss\",\n  \"maxItems\": 10,\n  \"digestTitle\": \"Daily Tech Digest\",\n  \"outputFolder\": \"/home/node/.n8n-files/renderdock-out\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "id": "6c2cde73-d93d-40fc-a07f-091cc04e8913",
+      "name": "Digest settings"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.feedUrl }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "cd7c308c-e3cf-4864-a9d5-4a3691b757b5",
+      "name": "Read RSS feed"
+    },
+    {
+      "parameters": {
+        "maxItems": "={{ $('Digest settings').first().json.maxItems }}",
+        "keep": "firstItems"
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ],
+      "id": "17c3dc93-16b5-4274-af64-e202f076a40f",
+      "name": "Keep newest items"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Turn the RSS items that reached this node into one Markdown document.\nconst settings = $('Digest settings').first().json;\nconst items = $input.all();\n\nconst lines = [];\nlines.push('# ' + settings.digestTitle);\nlines.push('');\nlines.push('_Generated on ' + new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) + '_');\nlines.push('');\nlines.push('## Top stories');\nlines.push('');\n\nitems.forEach(function (item, index) {\n  const it = item.json;\n  const title = String(it.title || 'Untitled').trim().replace(/[\\r\\n]+/g, ' ');\n  const link = it.link ? String(it.link).trim() : '';\n  const date = it.isoDate\n    ? new Date(it.isoDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })\n    : '';\n  const headline = link ? '[' + title + '](' + link + ')' : title;\n  lines.push((index + 1) + '. ' + headline + (date ? ' — ' + date : ''));\n});\n\nlines.push('');\nlines.push('---');\nlines.push('');\nlines.push('Source: ' + settings.feedUrl);\n\nreturn [{ json: { markdown: lines.join('\\n') } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "id": "2e8fb5a6-b193-4ae9-af10-5b45d81bb3df",
+      "name": "Build digest Markdown"
+    },
+    {
+      "parameters": {
+        "resource": "markdown",
+        "markdown": "={{ $json.markdown }}",
+        "format": "pdf",
+        "paper": "A4",
+        "filename": "={{ 'daily-digest-' + $now.format('yyyy-MM-dd') }}"
+      },
+      "type": "n8n-nodes-renderdock.renderdock",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "c6628ed0-61db-4ee9-a891-4260c048bca7",
+      "name": "Render digest PDF"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Digest settings').first().json.outputFolder + '/' + $json.filename }}",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        0
+      ],
+      "id": "bb66f28a-24ff-479a-aa44-8b99bc884d88",
+      "name": "Save PDF to disk"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily schedule": {
+      "main": [
+        [
+          {
+            "node": "Digest settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Digest settings": {
+      "main": [
+        [
+          {
+            "node": "Read RSS feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read RSS feed": {
+      "main": [
+        [
+          {
+            "node": "Keep newest items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep newest items": {
+      "main": [
+        [
+          {
+            "node": "Build digest Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest Markdown": {
+      "main": [
+        [
+          {
+            "node": "Render digest PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render digest PDF": {
+      "main": [
+        [
+          {
+            "node": "Save PDF to disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "e4da1f63-90da-4689-aada-ca94a76253a0",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

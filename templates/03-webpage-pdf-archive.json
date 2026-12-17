@@ -1,0 +1,193 @@
+{
+  "name": "Scheduled web page PDF archive",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### How it works\nThis workflow keeps a scheduled PDF archive of web pages. On schedule it reads the page list (url and filename pairs) from \"Archive settings\", splits it into one item per page, and asks RenderDock to capture each public URL as an A4 PDF. Every file is saved to the output folder with the filename you chose, for example hacker-news-front-page.pdf.\n\n### Setup\n1. Install the community node n8n-nodes-renderdock (tested with v0.1.5; verified community node, available on n8n Cloud and self-hosted).\n2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the \"Render page to PDF\" node.\n3. Open \"Archive settings\" and edit the pages list: each entry needs a public url and a filename (without extension). Set outputFolder to an existing folder inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out) and create it first. Private and internal addresses are blocked by RenderDock.\n4. Execute the workflow once manually to test, then activate it.\n\n### Customization\nChange the Schedule Trigger to weekly or add more pages. Switch the RenderDock node from PDF to PNG if you want screenshots. On n8n Cloud, replace the final disk node with Google Drive or Send Email (the file binary property is named \"data\").",
+        "height": 440,
+        "width": 640,
+        "color": 1
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -560
+      ],
+      "id": "be07e459-023a-4f35-ae5d-0677a222eebb",
+      "name": "Overview note"
+    },
+    {
+      "parameters": {
+        "content": "## Schedule and page list\nRuns on a schedule and expands the page list from Archive settings into one item per page.",
+        "height": 100,
+        "width": 740,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -115
+      ],
+      "id": "8c84c5a0-e895-4473-a33e-5759f3ec8b1c",
+      "name": "Section note - list"
+    },
+    {
+      "parameters": {
+        "content": "## Render each page\nRenderDock captures every public URL as an A4 PDF, then the file is written to the output folder.",
+        "height": 100,
+        "width": 520,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        760,
+        -115
+      ],
+      "id": "acd5b413-a19d-49b3-abaa-f3b0c0d92281",
+      "name": "Section note - render"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e704b159-51ea-413d-aee0-6a900b1a0645",
+      "name": "Daily schedule"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"pages\": [\n    {\n      \"url\": \"https://news.ycombinator.com/\",\n      \"filename\": \"hacker-news-front-page\"\n    },\n    {\n      \"url\": \"https://renderdock.dev/pricing/\",\n      \"filename\": \"renderdock-pricing\"\n    }\n  ],\n  \"outputFolder\": \"/home/node/.n8n-files/renderdock-out\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        0
+      ],
+      "id": "8d045a8a-025f-4f50-a59f-e6b82f02c266",
+      "name": "Archive settings"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "pages",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ],
+      "id": "9ad9fd6a-6fd0-4eb9-a2f1-0fca9e6d5bed",
+      "name": "Split page list"
+    },
+    {
+      "parameters": {
+        "resource": "url",
+        "url": "={{ $json.url }}",
+        "format": "pdf",
+        "paper": "A4",
+        "filename": "={{ $json.filename }}"
+      },
+      "type": "n8n-nodes-renderdock.renderdock",
+      "typeVersion": 1,
+      "position": [
+        780,
+        0
+      ],
+      "id": "704caba6-ad67-4f5c-a030-dfdbfd916d2a",
+      "name": "Render page to PDF"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Archive settings').first().json.outputFolder + '/' + $json.filename }}",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "fb3d3236-5560-48f2-a8c0-4b58132357be",
+      "name": "Save PDF to disk"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily schedule": {
+      "main": [
+        [
+          {
+            "node": "Archive settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive settings": {
+      "main": [
+        [
+          {
+            "node": "Split page list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split page list": {
+      "main": [
+        [
+          {
+            "node": "Render page to PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render page to PDF": {
+      "main": [
+        [
+          {
+            "node": "Save PDF to disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "66dea166-682f-4ca1-a697-250bcc5fab2d",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
