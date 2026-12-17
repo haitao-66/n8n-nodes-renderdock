@@ -86,7 +86,7 @@
             {
               "fieldName": "clientEmail",
               "fieldLabel": "Client email",
-              "placeholder": "billing@client.example",
+              "placeholder": "client@example.com",
               "fieldType": "email"
             },
             {
@@ -149,7 +149,7 @@
             {
               "id": "867fa561-08a4-4d1f-ab2a-8ef5d0f15bef",
               "name": "sellerEmail",
-              "value": "billing@northwind.example",
+              "value": "billing@example.com",
               "type": "string"
             },
             {

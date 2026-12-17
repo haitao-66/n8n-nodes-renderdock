@@ -176,7 +176,7 @@ const invoiceWorkflow = workflow(
 						{
 							fieldName: 'clientEmail',
 							fieldLabel: 'Client email',
-							placeholder: 'billing@client.example',
+							placeholder: 'client@example.com',
 							fieldType: 'email',
 						},
 						{
@@ -236,7 +236,7 @@ const invoiceWorkflow = workflow(
 						{
 							id: nodeId('invoice:assign:sellerEmail'),
 							name: 'sellerEmail',
-							value: 'billing@northwind.example',
+							value: 'billing@example.com',
 							type: 'string',
 						},
 						{
