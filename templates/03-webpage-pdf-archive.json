@@ -3,48 +3,48 @@
   "nodes": [
     {
       "parameters": {
-        "content": "### How it works\nThis workflow keeps a scheduled PDF archive of web pages. On schedule it reads the page list (url and filename pairs) from \"Archive settings\", splits it into one item per page, and asks RenderDock to capture each public URL as an A4 PDF. Every file is saved to the output folder with the filename you chose, for example hacker-news-front-page.pdf.\n\n### Setup\n1. Install the community node n8n-nodes-renderdock (tested with v0.1.5; verified community node, available on n8n Cloud and self-hosted).\n2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the \"Render page to PDF\" node.\n3. Open \"Archive settings\" and edit the pages list: each entry needs a public url and a filename (without extension). Set outputFolder to an existing folder inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out) and create it first. Private and internal addresses are blocked by RenderDock.\n4. Execute the workflow once manually to test, then activate it.\n\n### Customization\nChange the Schedule Trigger to weekly or add more pages. Switch the RenderDock node from PDF to PNG if you want screenshots. On n8n Cloud, replace the final disk node with Google Drive or Send Email (the file binary property is named \"data\").",
-        "height": 440,
-        "width": 640,
+        "content": "### How it works\nThis workflow keeps a daily PDF archive of web pages. On schedule, \"Archive settings\" provides the page list (url and filename pairs), the email addresses and the output folder. The workflow checks that the page list is not empty, splits it into one item per page and asks RenderDock to capture each public URL as an A4 PDF. Every file is saved to the output folder with the date appended (for example hacker-news-front-page-2026-12-18.pdf) so daily runs do not overwrite earlier copies, and then emailed to the recipient as an attachment. If RenderDock cannot render a page (for example a private address, a broken URL or an API error), \"Send failure alert\" emails the alert address with the error instead of failing silently.\n\n### Setup\n1. Install the community node n8n-nodes-renderdock (tested with v0.1.5; verified community node, available on n8n Cloud and self-hosted).\n2. Get a free API key at https://renderdock.dev (200 renders/month) and add RenderDock API credentials to \"Render page to PDF\".\n3. Connect SMTP credentials to \"Email archived PDF\" and \"Send failure alert\".\n4. Open \"Archive settings\" and edit the pages list (each entry needs a public url and a filename without extension), fromEmail, recipient, alertEmail and outputFolder. The output folder must exist inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, for example /home/node/.n8n-files/renderdock-out). Private and internal addresses are blocked by RenderDock.\n5. Execute the workflow once manually to test, then activate it.\n\n### Customization\nChange the schedule or add more pages. Switch the RenderDock node from PDF to PNG if you want screenshots. On n8n Cloud, replace \"Save PDF to disk\" with Google Drive or delete it if the email is enough.",
+        "height": 540,
+        "width": 760,
         "color": 1
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         0,
-        -560
+        -740
       ],
       "id": "be07e459-023a-4f35-ae5d-0677a222eebb",
       "name": "Overview note"
     },
     {
       "parameters": {
-        "content": "## Schedule and page list\nRuns on a schedule and expands the page list from Archive settings into one item per page.",
-        "height": 100,
-        "width": 740,
+        "content": "## Schedule and page list\nRuns on schedule and checks the page list in Archive settings. An empty list ends at \"No pages - skip\".",
+        "height": 110,
+        "width": 680,
         "color": 7
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         0,
-        -115
+        -130
       ],
       "id": "8c84c5a0-e895-4473-a33e-5759f3ec8b1c",
       "name": "Section note - list"
     },
     {
       "parameters": {
-        "content": "## Render each page\nRenderDock captures every public URL as an A4 PDF, then the file is written to the output folder.",
-        "height": 100,
-        "width": 520,
+        "content": "## Render, save and email\nRenderDock captures each public URL as a dated A4 PDF, the file is saved and emailed to the recipient. Render errors go to \"Send failure alert\".",
+        "height": 110,
+        "width": 960,
         "color": 7
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        760,
-        -115
+        720,
+        -130
       ],
       "id": "acd5b413-a19d-49b3-abaa-f3b0c0d92281",
       "name": "Section note - render"
@@ -74,17 +74,51 @@
     {
       "parameters": {
         "mode": "raw",
-        "jsonOutput": "{\n  \"pages\": [\n    {\n      \"url\": \"https://news.ycombinator.com/\",\n      \"filename\": \"hacker-news-front-page\"\n    },\n    {\n      \"url\": \"https://renderdock.dev/pricing/\",\n      \"filename\": \"renderdock-pricing\"\n    }\n  ],\n  \"outputFolder\": \"/home/node/.n8n-files/renderdock-out\"\n}",
+        "jsonOutput": "{\n  \"pages\": [\n    {\n      \"url\": \"https://news.ycombinator.com/\",\n      \"filename\": \"hacker-news-front-page\"\n    },\n    {\n      \"url\": \"https://renderdock.dev/pricing/\",\n      \"filename\": \"renderdock-pricing\"\n    }\n  ],\n  \"fromEmail\": \"archive@example.com\",\n  \"recipient\": \"records@example.com\",\n  \"alertEmail\": \"admin@example.com\",\n  \"outputFolder\": \"/home/node/.n8n-files/renderdock-out\"\n}",
         "options": {}
       },
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        260,
+        240,
         0
       ],
       "id": "8d045a8a-025f-4f50-a59f-e6b82f02c266",
       "name": "Archive settings"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "350bda5c-2197-4b11-a6f3-f5f43bde88af",
+              "leftValue": "={{ Array.isArray($json.pages) && $json.pages.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        480,
+        0
+      ],
+      "id": "753a6f07-a826-4bfe-a012-f9160ce706e6",
+      "name": "Has pages to archive?"
     },
     {
       "parameters": {
@@ -94,7 +128,7 @@
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1.1,
       "position": [
-        520,
+        720,
         0
       ],
       "id": "9ad9fd6a-6fd0-4eb9-a2f1-0fca9e6d5bed",
@@ -106,16 +140,17 @@
         "url": "={{ $json.url }}",
         "format": "pdf",
         "paper": "A4",
-        "filename": "={{ $json.filename }}"
+        "filename": "={{ $json.filename + '-' + $now.format('yyyy-MM-dd') }}"
       },
       "type": "n8n-nodes-renderdock.renderdock",
       "typeVersion": 1,
       "position": [
-        780,
+        960,
         0
       ],
       "id": "704caba6-ad67-4f5c-a030-dfdbfd916d2a",
-      "name": "Render page to PDF"
+      "name": "Render page to PDF",
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -127,11 +162,74 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        1040,
+        1200,
         0
       ],
       "id": "fb3d3236-5560-48f2-a8c0-4b58132357be",
       "name": "Save PDF to disk"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Archive settings').first().json.fromEmail }}",
+        "toEmail": "={{ $('Archive settings').first().json.recipient }}",
+        "subject": "={{ 'Archived: ' + $('Split page list').item.json.url }}",
+        "emailFormat": "text",
+        "text": "={{ 'The daily archive copy of ' + $('Split page list').item.json.url + ' is attached (' + $json.filename + ').' }}",
+        "options": {
+          "fileAttachments": "data"
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1440,
+        0
+      ],
+      "id": "dbaa4282-0910-474e-af1f-982cc2e1fc65",
+      "name": "Email archived PDF"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        480,
+        260
+      ],
+      "id": "091403fb-748f-492e-aeed-cfa31fed8d96",
+      "name": "No pages - skip"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One alert email per run, listing every page that failed.\nconst items = $input.all();\nconst lines = items.map((item) => '- ' + (item.json.url || item.json.filename || 'page') + ': ' + (item.json.error || 'unknown error'));\nreturn [{ json: { failedCount: items.length, summary: lines.join('\\n') } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        260
+      ],
+      "id": "b132096b-3ddf-46b5-ac50-b1deda1c72ec",
+      "name": "Summarize failed pages"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Archive settings').first().json.fromEmail }}",
+        "toEmail": "={{ $('Archive settings').first().json.alertEmail }}",
+        "subject": "={{ 'Web page archive: ' + $json.failedCount + ' page(s) could not be archived' }}",
+        "emailFormat": "text",
+        "text": "={{ 'These pages could not be archived:\\n\\n' + $json.summary + '\\n\\nOther pages in the list were still archived. Check the URLs in \"Archive settings\", the RenderDock credentials on \"Render page to PDF\" and the latest execution log, then run the workflow again.' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        260
+      ],
+      "id": "a996df55-ad3d-472d-a895-040046a67be3",
+      "name": "Send failure alert"
     }
   ],
   "pinData": {},
@@ -151,7 +249,25 @@
       "main": [
         [
           {
+            "node": "Has pages to archive?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has pages to archive?": {
+      "main": [
+        [
+          {
             "node": "Split page list",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No pages - skip",
             "type": "main",
             "index": 0
           }
@@ -174,6 +290,35 @@
         [
           {
             "node": "Save PDF to disk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Summarize failed pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize failed pages": {
+      "main": [
+        [
+          {
+            "node": "Send failure alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save PDF to disk": {
+      "main": [
+        [
+          {
+            "node": "Email archived PDF",
             "type": "main",
             "index": 0
           }

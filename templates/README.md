@@ -9,15 +9,17 @@ descriptive node names, placeholder-only values, no credentials or personal data
 | File | Workflow name | Flow | RenderDock resource |
 | --- | --- | --- | --- |
 | `01-invoice-from-form.json` | Invoice PDF from form submission | Form Trigger → Invoice settings → Build invoice data (Code) → Request valid? (IF) → RenderDock → Save PDF to disk → Email invoice to client → Show invoice sent. Invalid requests, render failures and email failures each end on their own Form Ending page | `template` (Handlebars invoice) + Send Email (SMTP) |
-| `02-rss-digest-pdf.json` | Daily RSS digest as PDF | Schedule → Digest settings → RSS Read → Limit → Build digest Markdown (Code) → RenderDock → Save PDF to disk | `markdown` |
-| `03-webpage-pdf-archive.json` | Scheduled web page PDF archive | Schedule → Archive settings → Split Out → RenderDock → Save PDF to disk | `url` (page → PDF) |
+| `02-rss-digest-pdf.json` | Daily RSS digest as PDF | Schedule → Digest settings → RSS Read → Limit → Build digest Markdown (Code) → Has stories? (IF) → RenderDock → Save PDF to disk → Email digest. Feed errors and RenderDock failures go to Send failure alert; an empty feed ends at Skip empty digest | `markdown` + Send Email (SMTP) |
+| `03-webpage-pdf-archive.json` | Scheduled web page PDF archive | Schedule → Archive settings → Has pages to archive? (IF) → Split Out → RenderDock (dated filename) → Save PDF to disk → Email archived PDF. Render failures go to Summarize failed pages → Send failure alert; an empty page list ends at No pages - skip | `url` (page → PDF) + Send Email (SMTP) |
 
 Screenshots (taken from a local n8n 2.48.5 instance) are in `screenshots/`.
 
 Template 01 was rejected on 2026-12-18 as "too basic to meet our publishing criteria". Version 2
 was rebuilt as a complete invoice flow: optional extra line items (`description | quantity | unit
 price` per line), input validation with a form error page, PDF email delivery with the invoice
-attached, and error pages for RenderDock and SMTP failures.
+attached, and error pages for RenderDock and SMTP failures. Templates 02 and 03 were rebuilt the
+same day in the same style — empty-input/validation branches, an email delivery step and failure
+alert emails — so they meet the same review bar.
 
 ## What the templates document
 
@@ -26,9 +28,9 @@ attached, and error pages for RenderDock and SMTP failures.
 - n8n: built and tested on **2.48.5** (self-hosted).
 - RenderDock API key: free tier at https://renderdock.dev (200 renders/month). Create
   "RenderDock API" credentials in the RenderDock node.
-- Template 01 emails the invoice through `Send Email` and needs SMTP credentials; the PDF is
-  attached from the binary property `data`. On n8n Cloud, replace `Send Email` and
-  `Save PDF to disk` or attach your own mail provider as needed.
+- Templates 01–03 send email through `Send Email` and need SMTP credentials; the PDF is attached
+  from the binary property `data`. On n8n Cloud, replace `Send Email` and `Save PDF to disk` or
+  attach your own mail provider as needed.
 - `Read/Write Files from Disk` writes to the folder set in "… settings". n8n restricts this node
   to `~/.n8n-files` by default (official Docker image: `/home/node/.n8n-files`). The default
   folder `/home/node/.n8n-files/renderdock-out` must exist before the first run — create it,
@@ -76,16 +78,31 @@ All five executions finished with status `success`. The email body arrived with 
 breaks, `From: Northwind Studio <billing@example.com>`, `To: client@example.com`, subject
 `Invoice <number> from Northwind Studio`, and the attachment `invoice-<number>.pdf`.
 
-### Templates 02 and 03
+### Templates 02 and 03 v2
 
-Imported into the same local n8n 2.48.5 instance with `n8n-nodes-renderdock@0.1.5` and executed end
-to end against RenderDock (`api.renderdock.dev` for `markdown`, a local API instance with the
-URL-render fix for `url`):
+Executed in the same local n8n 2.48.5 instance with `n8n-nodes-renderdock@0.1.5` and the RenderDock
+production API (`api.renderdock.dev`), with the local SMTP sink capturing email. Schedule triggers
+were swapped for Manual Trigger copies (`n8n execute --id` CLI); everything else is identical to
+the submitted JSON.
 
-| Template | Test | Result |
+Template 02 — Daily RSS digest as PDF:
+
+| Scenario | Input | Result |
 | --- | --- | --- |
-| 02 digest | Manual run with an Atom feed (ruanyifeng.com), maxItems 5 | `daily-digest-2026-12-17.pdf`, 89 KB |
-| 03 archive | Manual run, 2 URLs (renderdock.dev home + pricing) | `renderdock-home.pdf` 189 KB, `renderdock-pricing.pdf` 69 KB |
+| Happy path | Ruanyifeng Atom feed (`https://www.ruanyifeng.com/blog/atom.xml`), maxItems 5 | `daily-digest-2026-12-18.pdf` (88,201 bytes): title, 3 linked stories with dates, Source line (pdfjs text verified); email `Daily Tech Digest - 2026-12-18` to reader@example.com with the PDF attached (88,201 bytes) |
+| Empty feed | Local HTTP server serving an RSS feed with zero items | `Has stories?` false → `Skip empty digest`; no PDF, no email, execution success |
+| Feed failure | Unreachable feed URL (`http://127.0.0.1:9/missing.xml`) | Feed error output → `Send failure alert` to admin@example.com with the connection error; no PDF, no digest email |
+| Render failure | RenderDock credential pointing at a stopped local API | Render error output → `Send failure alert` to admin@example.com ("The service refused the connection"); no PDF, no digest email |
+| Feed timeout (observed live) | HN feed was unreachable from the test machine | Feed error output → `Send failure alert` with the timeout message; no PDF |
+
+Template 03 — Scheduled web page PDF archive:
+
+| Scenario | Input | Result |
+| --- | --- | --- |
+| Happy path | Default page list (HN front page + RenderDock pricing) | `hacker-news-front-page-2026-12-18.pdf` (140,152 bytes) and `renderdock-pricing-2026-12-18.pdf` (50,163 bytes); two emails to records@example.com, subjects `Archived: <url>`, each with its dated PDF attached |
+| Render failure (partial) | example.com + a private URL (`http://127.0.0.1:8899/internal`) | example.com archived and emailed; the private URL was rejected by RenderDock → one alert email to admin@example.com listing the URL and error; execution success |
+| Multiple failures | Two private URLs | One alert email to admin@example.com listing both pages ("2 page(s) could not be archived") |
+| Empty page list | `pages: []` | `Has pages to archive?` false → `No pages - skip`; no PDF, no email, execution success |
 
 Notes:
 
@@ -93,11 +110,12 @@ Notes:
   arrive as numbers after parsing (`quantity: 2`, `unitPrice: 450`).
 - Form Ending pages (`n8n-nodes-base.form`, operation `completion`) respond to the form
   submission when the trigger has Form nodes connected; no `responseMode` override is needed.
-- Template 01 was also tested against the previous v1 happy path (2 × $450, tax 8% → $972) as
-  part of the v2 happy-path run above.
-- The `url` resource test ran against a local RenderDock API that includes a renderer fix:
-  `urlToPdf`/`urlToPng` now `await page.pdf()`/`page.screenshot()` before `page.close()`.
-  Without that fix the API returned 500 / crashed the process on URL renders.
+- Error branches (`onError: continueErrorOutput`) receive the paired input item plus an `error`
+  string (`$json.error`); the failure alert emails include it. RenderDock handles items
+  independently, so in the archive flow one failed page does not stop the other pages: good pages
+  are still saved and emailed, failed ones are summarized in one alert email.
+- An RSS feed with zero items returns no items, so `Read RSS feed` sets `alwaysOutputData: true`;
+  `Build digest Markdown` then reports `hasStories: false` and the IF routes to `Skip empty digest`.
 - `n8n execute` (CLI) only starts from a Manual Trigger; the 02/03 tests used manual-trigger
   copies of the same JSON (trigger node swapped, everything else identical).
 

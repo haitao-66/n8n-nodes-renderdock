@@ -496,20 +496,21 @@ const invoiceWorkflow = workflow(
 // ---------------------------------------------------------------------------
 
 const digestNote = `### How it works
-This workflow builds a daily newspaper-style PDF digest from any RSS feed. On schedule, it reads the feed configured in "Digest settings", keeps the newest items (10 by default), converts them into a Markdown digest with linked titles and dates, and asks RenderDock to render it as a clean A4 PDF. The PDF is saved to the folder set in "Digest settings".
+This workflow emails a daily newspaper-style PDF digest of any RSS feed. On schedule, it reads the feed configured in "Digest settings" and keeps the newest items (10 by default). "Build digest Markdown" converts them into a Markdown digest with linked titles and dates, and stops the run when the feed has no items. RenderDock renders the Markdown to a clean A4 PDF, the file is saved to your output folder, and "Email digest" sends the PDF to the recipient as an attachment. If the feed cannot be read or RenderDock cannot render the PDF, "Send failure alert" emails the alert address with the error instead of failing silently.
 
 ### Setup
 1. Install the community node n8n-nodes-renderdock (tested with v${RENDERDOCK_VERSION_TESTED}; verified community node, available on n8n Cloud and self-hosted).
-2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the "Render digest PDF" node.
-3. Open "Digest settings": set feedUrl to any RSS feed (defaults to Hacker News), maxItems, digestTitle and outputFolder. The output folder must exist and be inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out). Create it before the first run.
-4. Execute the workflow once manually to test, then activate it.
+2. Get a free API key at https://renderdock.dev (200 renders/month) and add RenderDock API credentials to "Render digest PDF".
+3. Connect SMTP credentials to "Email digest" and "Send failure alert".
+4. Open "Digest settings": set feedUrl to any RSS or Atom feed, maxItems, digestTitle, fromEmail, recipient, alertEmail and outputFolder. The output folder must exist inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, for example /home/node/.n8n-files/renderdock-out).
+5. Execute the workflow once manually to test, then activate it.
 
 ### Customization
-Add more feeds by duplicating the RSS read step, or switch the schedule to weekly. On n8n Cloud, replace the final disk node with Gmail, Google Drive or Send Email (the PDF binary property is named "data").`;
+Change the schedule, the number of stories or the digest title. On n8n Cloud, replace "Save PDF to disk" with Google Drive or delete it if the email is enough.`;
 
 const DIGEST_CODE = `// Turn the RSS items that reached this node into one Markdown document.
 const settings = $('Digest settings').first().json;
-const items = $input.all();
+const items = $input.all().filter((item) => item.json && (item.json.title || item.json.link));
 
 const lines = [];
 lines.push('# ' + settings.digestTitle);
@@ -535,39 +536,45 @@ lines.push('---');
 lines.push('');
 lines.push('Source: ' + settings.feedUrl);
 
-return [{ json: { markdown: lines.join('\\n') } }];`;
+return [{
+  json: {
+    markdown: lines.join('\\n'),
+    hasStories: items.length > 0,
+    storyCount: items.length,
+  },
+}];`;
 
 const digestWorkflow = workflow(
 	'Daily RSS digest as PDF',
 	'digest',
 	[
-		sticky('digest:overview', 'Overview note', [0, -560], 640, 440, 1, digestNote),
+		sticky('digest:overview', 'Overview note', [0, -740], 760, 540, 1, digestNote),
 		sticky(
 			'digest:section-fetch',
 			'Section note - fetch',
-			[0, -115],
-			900,
-			100,
+			[0, -130],
+			680,
+			110,
 			7,
-			'## Fetch the feed\nReads the RSS feed on a schedule, then keeps only the newest items.',
+			'## Fetch the feed\nRuns on schedule, reads the RSS feed and keeps the newest items. A feed error goes to "Send failure alert".',
 		),
 		sticky(
 			'digest:section-build',
 			'Section note - build',
-			[960, -115],
-			250,
-			100,
+			[720, -130],
+			660,
+			110,
 			7,
-			'## Build the digest\nTurns the RSS items into a Markdown list with links.',
+			'## Build the digest\nTurns the items into Markdown with linked titles. An empty feed ends at "Skip empty digest" without rendering.',
 		),
 		sticky(
 			'digest:section-render',
 			'Section note - render',
-			[1220, -115],
-			460,
-			100,
+			[1400, -130],
+			760,
+			110,
 			7,
-			'## Render and save the PDF\nRenderDock renders the Markdown to PDF; the file is written to the output folder.',
+			'## Render, save and email\nRenderDock renders the Markdown to PDF, the file is saved and emailed to the recipient. Render errors go to "Send failure alert".',
 		),
 		{
 			parameters: {
@@ -591,6 +598,9 @@ const digestWorkflow = workflow(
 						feedUrl: 'https://news.ycombinator.com/rss',
 						maxItems: 10,
 						digestTitle: 'Daily Tech Digest',
+						fromEmail: 'digest@example.com',
+						recipient: 'reader@example.com',
+						alertEmail: 'admin@example.com',
 						outputFolder: '/home/node/.n8n-files/renderdock-out',
 					},
 					null,
@@ -614,6 +624,8 @@ const digestWorkflow = workflow(
 			position: [480, 0],
 			id: nodeId('digest:rss'),
 			name: 'Read RSS feed',
+			onError: 'continueErrorOutput',
+			alwaysOutputData: true,
 		},
 		{
 			parameters: {
@@ -639,6 +651,28 @@ const digestWorkflow = workflow(
 		},
 		{
 			parameters: {
+				conditions: {
+					options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+					conditions: [
+						{
+							id: nodeId('digest:if:stories'),
+							leftValue: '={{ $json.hasStories }}',
+							rightValue: '',
+							operator: { type: 'boolean', operation: 'true', singleValue: true },
+						},
+					],
+					combinator: 'and',
+				},
+				options: {},
+			},
+			type: 'n8n-nodes-base.if',
+			typeVersion: 2.4,
+			position: [1200, 0],
+			id: nodeId('digest:if'),
+			name: 'Has stories?',
+		},
+		{
+			parameters: {
 				resource: 'markdown',
 				markdown: '={{ $json.markdown }}',
 				format: 'pdf',
@@ -647,9 +681,10 @@ const digestWorkflow = workflow(
 			},
 			type: RENDERDOCK,
 			typeVersion: 1,
-			position: [1200, 0],
+			position: [1440, 0],
 			id: nodeId('digest:renderdock'),
 			name: 'Render digest PDF',
+			onError: 'continueErrorOutput',
 		},
 		{
 			parameters: {
@@ -661,20 +696,75 @@ const digestWorkflow = workflow(
 			},
 			type: 'n8n-nodes-base.readWriteFile',
 			typeVersion: 1.1,
-			position: [1440, 0],
+			position: [1680, 0],
 			id: nodeId('digest:save'),
 			name: 'Save PDF to disk',
 		},
+		{
+			parameters: {
+				fromEmail: "={{ $('Digest settings').first().json.fromEmail }}",
+				toEmail: "={{ $('Digest settings').first().json.recipient }}",
+				subject:
+					"={{ $('Digest settings').first().json.digestTitle + ' - ' + $now.format('yyyy-MM-dd') }}",
+				emailFormat: 'text',
+				text: "={{ 'Hi,\\n\\nYour PDF digest is attached (' + $json.filename + ').\\n\\nGenerated from ' + $('Digest settings').first().json.feedUrl }}",
+				options: { fileAttachments: 'data' },
+			},
+			type: 'n8n-nodes-base.emailSend',
+			typeVersion: 2.1,
+			position: [1920, 0],
+			id: nodeId('digest:email'),
+			name: 'Email digest',
+		},
+		{
+			parameters: {},
+			type: 'n8n-nodes-base.noOp',
+			typeVersion: 1,
+			position: [1200, 260],
+			id: nodeId('digest:skip'),
+			name: 'Skip empty digest',
+		},
+		{
+			parameters: {
+				fromEmail: "={{ $('Digest settings').first().json.fromEmail }}",
+				toEmail: "={{ $('Digest settings').first().json.alertEmail }}",
+				subject: 'Daily RSS digest failed',
+				emailFormat: 'text',
+				text: "={{ 'The daily RSS digest for ' + $('Digest settings').first().json.feedUrl + ' did not finish, so no digest PDF was saved or emailed today.\\n\\nReason: ' + $json.error + '\\n\\nCheck feedUrl in \"Digest settings\", the RenderDock credentials on \"Render digest PDF\" and the latest execution log, then run the workflow again.' }}",
+				options: {},
+			},
+			type: 'n8n-nodes-base.emailSend',
+			typeVersion: 2.1,
+			position: [960, 260],
+			id: nodeId('digest:alert'),
+			name: 'Send failure alert',
+		},
 	],
-	[
-		'Daily schedule',
-		'Digest settings',
-		'Read RSS feed',
-		'Keep newest items',
-		'Build digest Markdown',
-		'Render digest PDF',
-		'Save PDF to disk',
-	],
+	{
+		'Daily schedule': { main: [[{ node: 'Digest settings', type: 'main', index: 0 }]] },
+		'Digest settings': { main: [[{ node: 'Read RSS feed', type: 'main', index: 0 }]] },
+		'Read RSS feed': {
+			main: [
+				[{ node: 'Keep newest items', type: 'main', index: 0 }],
+				[{ node: 'Send failure alert', type: 'main', index: 0 }],
+			],
+		},
+		'Keep newest items': { main: [[{ node: 'Build digest Markdown', type: 'main', index: 0 }]] },
+		'Build digest Markdown': { main: [[{ node: 'Has stories?', type: 'main', index: 0 }]] },
+		'Has stories?': {
+			main: [
+				[{ node: 'Render digest PDF', type: 'main', index: 0 }],
+				[{ node: 'Skip empty digest', type: 'main', index: 0 }],
+			],
+		},
+		'Render digest PDF': {
+			main: [
+				[{ node: 'Save PDF to disk', type: 'main', index: 0 }],
+				[{ node: 'Send failure alert', type: 'main', index: 0 }],
+			],
+		},
+		'Save PDF to disk': { main: [[{ node: 'Email digest', type: 'main', index: 0 }]] },
+	},
 );
 
 // ---------------------------------------------------------------------------
@@ -682,39 +772,40 @@ const digestWorkflow = workflow(
 // ---------------------------------------------------------------------------
 
 const archiveNote = `### How it works
-This workflow keeps a scheduled PDF archive of web pages. On schedule it reads the page list (url and filename pairs) from "Archive settings", splits it into one item per page, and asks RenderDock to capture each public URL as an A4 PDF. Every file is saved to the output folder with the filename you chose, for example hacker-news-front-page.pdf.
+This workflow keeps a daily PDF archive of web pages. On schedule, "Archive settings" provides the page list (url and filename pairs), the email addresses and the output folder. The workflow checks that the page list is not empty, splits it into one item per page and asks RenderDock to capture each public URL as an A4 PDF. Every file is saved to the output folder with the date appended (for example hacker-news-front-page-2026-12-18.pdf) so daily runs do not overwrite earlier copies, and then emailed to the recipient as an attachment. If RenderDock cannot render a page (for example a private address, a broken URL or an API error), "Send failure alert" emails the alert address with the error instead of failing silently.
 
 ### Setup
 1. Install the community node n8n-nodes-renderdock (tested with v${RENDERDOCK_VERSION_TESTED}; verified community node, available on n8n Cloud and self-hosted).
-2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the "Render page to PDF" node.
-3. Open "Archive settings" and edit the pages list: each entry needs a public url and a filename (without extension). Set outputFolder to an existing folder inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out) and create it first. Private and internal addresses are blocked by RenderDock.
-4. Execute the workflow once manually to test, then activate it.
+2. Get a free API key at https://renderdock.dev (200 renders/month) and add RenderDock API credentials to "Render page to PDF".
+3. Connect SMTP credentials to "Email archived PDF" and "Send failure alert".
+4. Open "Archive settings" and edit the pages list (each entry needs a public url and a filename without extension), fromEmail, recipient, alertEmail and outputFolder. The output folder must exist inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, for example /home/node/.n8n-files/renderdock-out). Private and internal addresses are blocked by RenderDock.
+5. Execute the workflow once manually to test, then activate it.
 
 ### Customization
-Change the Schedule Trigger to weekly or add more pages. Switch the RenderDock node from PDF to PNG if you want screenshots. On n8n Cloud, replace the final disk node with Google Drive or Send Email (the file binary property is named "data").`;
+Change the schedule or add more pages. Switch the RenderDock node from PDF to PNG if you want screenshots. On n8n Cloud, replace "Save PDF to disk" with Google Drive or delete it if the email is enough.`;
 
 const archiveWorkflow = workflow(
 	'Scheduled web page PDF archive',
 	'archive',
 	[
-		sticky('archive:overview', 'Overview note', [0, -560], 640, 440, 1, archiveNote),
+		sticky('archive:overview', 'Overview note', [0, -740], 760, 540, 1, archiveNote),
 		sticky(
 			'archive:section-list',
 			'Section note - list',
-			[0, -115],
-			740,
-			100,
+			[0, -130],
+			680,
+			110,
 			7,
-			'## Schedule and page list\nRuns on a schedule and expands the page list from Archive settings into one item per page.',
+			'## Schedule and page list\nRuns on schedule and checks the page list in Archive settings. An empty list ends at "No pages - skip".',
 		),
 		sticky(
 			'archive:section-render',
 			'Section note - render',
-			[760, -115],
-			520,
-			100,
+			[720, -130],
+			960,
+			110,
 			7,
-			'## Render each page\nRenderDock captures every public URL as an A4 PDF, then the file is written to the output folder.',
+			'## Render, save and email\nRenderDock captures each public URL as a dated A4 PDF, the file is saved and emailed to the recipient. Render errors go to "Send failure alert".',
 		),
 		{
 			parameters: {
@@ -745,6 +836,9 @@ const archiveWorkflow = workflow(
 								filename: 'renderdock-pricing',
 							},
 						],
+						fromEmail: 'archive@example.com',
+						recipient: 'records@example.com',
+						alertEmail: 'admin@example.com',
 						outputFolder: '/home/node/.n8n-files/renderdock-out',
 					},
 					null,
@@ -754,9 +848,31 @@ const archiveWorkflow = workflow(
 			},
 			type: 'n8n-nodes-base.set',
 			typeVersion: 3.4,
-			position: [260, 0],
+			position: [240, 0],
 			id: nodeId('archive:settings'),
 			name: 'Archive settings',
+		},
+		{
+			parameters: {
+				conditions: {
+					options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+					conditions: [
+						{
+							id: nodeId('archive:if:pages'),
+							leftValue: '={{ Array.isArray($json.pages) && $json.pages.length > 0 }}',
+							rightValue: '',
+							operator: { type: 'boolean', operation: 'true', singleValue: true },
+						},
+					],
+					combinator: 'and',
+				},
+				options: {},
+			},
+			type: 'n8n-nodes-base.if',
+			typeVersion: 2.4,
+			position: [480, 0],
+			id: nodeId('archive:if'),
+			name: 'Has pages to archive?',
 		},
 		{
 			parameters: {
@@ -765,7 +881,7 @@ const archiveWorkflow = workflow(
 			},
 			type: 'n8n-nodes-base.splitOut',
 			typeVersion: 1.1,
-			position: [520, 0],
+			position: [720, 0],
 			id: nodeId('archive:splitout'),
 			name: 'Split page list',
 		},
@@ -775,13 +891,14 @@ const archiveWorkflow = workflow(
 				url: '={{ $json.url }}',
 				format: 'pdf',
 				paper: 'A4',
-				filename: '={{ $json.filename }}',
+				filename: "={{ $json.filename + '-' + $now.format('yyyy-MM-dd') }}",
 			},
 			type: RENDERDOCK,
 			typeVersion: 1,
-			position: [780, 0],
+			position: [960, 0],
 			id: nodeId('archive:renderdock'),
 			name: 'Render page to PDF',
+			onError: 'continueErrorOutput',
 		},
 		{
 			parameters: {
@@ -793,12 +910,82 @@ const archiveWorkflow = workflow(
 			},
 			type: 'n8n-nodes-base.readWriteFile',
 			typeVersion: 1.1,
-			position: [1040, 0],
+			position: [1200, 0],
 			id: nodeId('archive:save'),
 			name: 'Save PDF to disk',
 		},
+		{
+			parameters: {
+				fromEmail: "={{ $('Archive settings').first().json.fromEmail }}",
+				toEmail: "={{ $('Archive settings').first().json.recipient }}",
+				subject: "={{ 'Archived: ' + $('Split page list').item.json.url }}",
+				emailFormat: 'text',
+				text: "={{ 'The daily archive copy of ' + $('Split page list').item.json.url + ' is attached (' + $json.filename + ').' }}",
+				options: { fileAttachments: 'data' },
+			},
+			type: 'n8n-nodes-base.emailSend',
+			typeVersion: 2.1,
+			position: [1440, 0],
+			id: nodeId('archive:email'),
+			name: 'Email archived PDF',
+		},
+		{
+			parameters: {},
+			type: 'n8n-nodes-base.noOp',
+			typeVersion: 1,
+			position: [480, 260],
+			id: nodeId('archive:skip'),
+			name: 'No pages - skip',
+		},
+		{
+			parameters: {
+				mode: 'runOnceForAllItems',
+				jsCode: `// One alert email per run, listing every page that failed.
+const items = $input.all();
+const lines = items.map((item) => '- ' + (item.json.url || item.json.filename || 'page') + ': ' + (item.json.error || 'unknown error'));
+return [{ json: { failedCount: items.length, summary: lines.join('\\n') } }];`,
+			},
+			type: 'n8n-nodes-base.code',
+			typeVersion: 2,
+			position: [960, 260],
+			id: nodeId('archive:summary'),
+			name: 'Summarize failed pages',
+		},
+		{
+			parameters: {
+				fromEmail: "={{ $('Archive settings').first().json.fromEmail }}",
+				toEmail: "={{ $('Archive settings').first().json.alertEmail }}",
+				subject: "={{ 'Web page archive: ' + $json.failedCount + ' page(s) could not be archived' }}",
+				emailFormat: 'text',
+				text: "={{ 'These pages could not be archived:\\n\\n' + $json.summary + '\\n\\nOther pages in the list were still archived. Check the URLs in \"Archive settings\", the RenderDock credentials on \"Render page to PDF\" and the latest execution log, then run the workflow again.' }}",
+				options: {},
+			},
+			type: 'n8n-nodes-base.emailSend',
+			typeVersion: 2.1,
+			position: [1200, 260],
+			id: nodeId('archive:alert'),
+			name: 'Send failure alert',
+		},
 	],
-	['Daily schedule', 'Archive settings', 'Split page list', 'Render page to PDF', 'Save PDF to disk'],
+	{
+		'Daily schedule': { main: [[{ node: 'Archive settings', type: 'main', index: 0 }]] },
+		'Archive settings': { main: [[{ node: 'Has pages to archive?', type: 'main', index: 0 }]] },
+		'Has pages to archive?': {
+			main: [
+				[{ node: 'Split page list', type: 'main', index: 0 }],
+				[{ node: 'No pages - skip', type: 'main', index: 0 }],
+			],
+		},
+		'Split page list': { main: [[{ node: 'Render page to PDF', type: 'main', index: 0 }]] },
+		'Render page to PDF': {
+			main: [
+				[{ node: 'Save PDF to disk', type: 'main', index: 0 }],
+				[{ node: 'Summarize failed pages', type: 'main', index: 0 }],
+			],
+		},
+		'Summarize failed pages': { main: [[{ node: 'Send failure alert', type: 'main', index: 0 }]] },
+		'Save PDF to disk': { main: [[{ node: 'Email archived PDF', type: 'main', index: 0 }]] },
+	},
 );
 
 // ---------------------------------------------------------------------------

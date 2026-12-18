@@ -3,64 +3,64 @@
   "nodes": [
     {
       "parameters": {
-        "content": "### How it works\nThis workflow builds a daily newspaper-style PDF digest from any RSS feed. On schedule, it reads the feed configured in \"Digest settings\", keeps the newest items (10 by default), converts them into a Markdown digest with linked titles and dates, and asks RenderDock to render it as a clean A4 PDF. The PDF is saved to the folder set in \"Digest settings\".\n\n### Setup\n1. Install the community node n8n-nodes-renderdock (tested with v0.1.5; verified community node, available on n8n Cloud and self-hosted).\n2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the \"Render digest PDF\" node.\n3. Open \"Digest settings\": set feedUrl to any RSS feed (defaults to Hacker News), maxItems, digestTitle and outputFolder. The output folder must exist and be inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out). Create it before the first run.\n4. Execute the workflow once manually to test, then activate it.\n\n### Customization\nAdd more feeds by duplicating the RSS read step, or switch the schedule to weekly. On n8n Cloud, replace the final disk node with Gmail, Google Drive or Send Email (the PDF binary property is named \"data\").",
-        "height": 440,
-        "width": 640,
+        "content": "### How it works\nThis workflow emails a daily newspaper-style PDF digest of any RSS feed. On schedule, it reads the feed configured in \"Digest settings\" and keeps the newest items (10 by default). \"Build digest Markdown\" converts them into a Markdown digest with linked titles and dates, and stops the run when the feed has no items. RenderDock renders the Markdown to a clean A4 PDF, the file is saved to your output folder, and \"Email digest\" sends the PDF to the recipient as an attachment. If the feed cannot be read or RenderDock cannot render the PDF, \"Send failure alert\" emails the alert address with the error instead of failing silently.\n\n### Setup\n1. Install the community node n8n-nodes-renderdock (tested with v0.1.5; verified community node, available on n8n Cloud and self-hosted).\n2. Get a free API key at https://renderdock.dev (200 renders/month) and add RenderDock API credentials to \"Render digest PDF\".\n3. Connect SMTP credentials to \"Email digest\" and \"Send failure alert\".\n4. Open \"Digest settings\": set feedUrl to any RSS or Atom feed, maxItems, digestTitle, fromEmail, recipient, alertEmail and outputFolder. The output folder must exist inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, for example /home/node/.n8n-files/renderdock-out).\n5. Execute the workflow once manually to test, then activate it.\n\n### Customization\nChange the schedule, the number of stories or the digest title. On n8n Cloud, replace \"Save PDF to disk\" with Google Drive or delete it if the email is enough.",
+        "height": 540,
+        "width": 760,
         "color": 1
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         0,
-        -560
+        -740
       ],
       "id": "3017223a-bf7f-43b0-ad27-a0e1847fff5a",
       "name": "Overview note"
     },
     {
       "parameters": {
-        "content": "## Fetch the feed\nReads the RSS feed on a schedule, then keeps only the newest items.",
-        "height": 100,
-        "width": 900,
+        "content": "## Fetch the feed\nRuns on schedule, reads the RSS feed and keeps the newest items. A feed error goes to \"Send failure alert\".",
+        "height": 110,
+        "width": 680,
         "color": 7
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         0,
-        -115
+        -130
       ],
       "id": "400b3cfd-7457-483a-a379-84448973e79e",
       "name": "Section note - fetch"
     },
     {
       "parameters": {
-        "content": "## Build the digest\nTurns the RSS items into a Markdown list with links.",
-        "height": 100,
-        "width": 250,
+        "content": "## Build the digest\nTurns the items into Markdown with linked titles. An empty feed ends at \"Skip empty digest\" without rendering.",
+        "height": 110,
+        "width": 660,
         "color": 7
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        960,
-        -115
+        720,
+        -130
       ],
       "id": "7ea20654-cd28-40f5-a25f-337885dc0a4e",
       "name": "Section note - build"
     },
     {
       "parameters": {
-        "content": "## Render and save the PDF\nRenderDock renders the Markdown to PDF; the file is written to the output folder.",
-        "height": 100,
-        "width": 460,
+        "content": "## Render, save and email\nRenderDock renders the Markdown to PDF, the file is saved and emailed to the recipient. Render errors go to \"Send failure alert\".",
+        "height": 110,
+        "width": 760,
         "color": 7
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1220,
-        -115
+        1400,
+        -130
       ],
       "id": "8e855bb7-afed-4c34-a4ef-30ff544b8d65",
       "name": "Section note - render"
@@ -90,7 +90,7 @@
     {
       "parameters": {
         "mode": "raw",
-        "jsonOutput": "{\n  \"feedUrl\": \"https://news.ycombinator.com/rss\",\n  \"maxItems\": 10,\n  \"digestTitle\": \"Daily Tech Digest\",\n  \"outputFolder\": \"/home/node/.n8n-files/renderdock-out\"\n}",
+        "jsonOutput": "{\n  \"feedUrl\": \"https://news.ycombinator.com/rss\",\n  \"maxItems\": 10,\n  \"digestTitle\": \"Daily Tech Digest\",\n  \"fromEmail\": \"digest@example.com\",\n  \"recipient\": \"reader@example.com\",\n  \"alertEmail\": \"admin@example.com\",\n  \"outputFolder\": \"/home/node/.n8n-files/renderdock-out\"\n}",
         "options": {}
       },
       "type": "n8n-nodes-base.set",
@@ -114,7 +114,9 @@
         0
       ],
       "id": "cd7c308c-e3cf-4864-a9d5-4a3691b757b5",
-      "name": "Read RSS feed"
+      "name": "Read RSS feed",
+      "onError": "continueErrorOutput",
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -133,7 +135,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Turn the RSS items that reached this node into one Markdown document.\nconst settings = $('Digest settings').first().json;\nconst items = $input.all();\n\nconst lines = [];\nlines.push('# ' + settings.digestTitle);\nlines.push('');\nlines.push('_Generated on ' + new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) + '_');\nlines.push('');\nlines.push('## Top stories');\nlines.push('');\n\nitems.forEach(function (item, index) {\n  const it = item.json;\n  const title = String(it.title || 'Untitled').trim().replace(/[\\r\\n]+/g, ' ');\n  const link = it.link ? String(it.link).trim() : '';\n  const date = it.isoDate\n    ? new Date(it.isoDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })\n    : '';\n  const headline = link ? '[' + title + '](' + link + ')' : title;\n  lines.push((index + 1) + '. ' + headline + (date ? ' — ' + date : ''));\n});\n\nlines.push('');\nlines.push('---');\nlines.push('');\nlines.push('Source: ' + settings.feedUrl);\n\nreturn [{ json: { markdown: lines.join('\\n') } }];"
+        "jsCode": "// Turn the RSS items that reached this node into one Markdown document.\nconst settings = $('Digest settings').first().json;\nconst items = $input.all().filter((item) => item.json && (item.json.title || item.json.link));\n\nconst lines = [];\nlines.push('# ' + settings.digestTitle);\nlines.push('');\nlines.push('_Generated on ' + new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) + '_');\nlines.push('');\nlines.push('## Top stories');\nlines.push('');\n\nitems.forEach(function (item, index) {\n  const it = item.json;\n  const title = String(it.title || 'Untitled').trim().replace(/[\\r\\n]+/g, ' ');\n  const link = it.link ? String(it.link).trim() : '';\n  const date = it.isoDate\n    ? new Date(it.isoDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })\n    : '';\n  const headline = link ? '[' + title + '](' + link + ')' : title;\n  lines.push((index + 1) + '. ' + headline + (date ? ' — ' + date : ''));\n});\n\nlines.push('');\nlines.push('---');\nlines.push('');\nlines.push('Source: ' + settings.feedUrl);\n\nreturn [{\n  json: {\n    markdown: lines.join('\\n'),\n    hasStories: items.length > 0,\n    storyCount: items.length,\n  },\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -146,6 +148,40 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8989e06d-debc-454b-a985-215ea62cc625",
+              "leftValue": "={{ $json.hasStories }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "cada55f3-d58a-40d2-ae31-1a1d7f8dbdca",
+      "name": "Has stories?"
+    },
+    {
+      "parameters": {
         "resource": "markdown",
         "markdown": "={{ $json.markdown }}",
         "format": "pdf",
@@ -155,11 +191,12 @@
       "type": "n8n-nodes-renderdock.renderdock",
       "typeVersion": 1,
       "position": [
-        1200,
+        1440,
         0
       ],
       "id": "c6628ed0-61db-4ee9-a891-4260c048bca7",
-      "name": "Render digest PDF"
+      "name": "Render digest PDF",
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -171,11 +208,60 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        1440,
+        1680,
         0
       ],
       "id": "bb66f28a-24ff-479a-aa44-8b99bc884d88",
       "name": "Save PDF to disk"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Digest settings').first().json.fromEmail }}",
+        "toEmail": "={{ $('Digest settings').first().json.recipient }}",
+        "subject": "={{ $('Digest settings').first().json.digestTitle + ' - ' + $now.format('yyyy-MM-dd') }}",
+        "emailFormat": "text",
+        "text": "={{ 'Hi,\\n\\nYour PDF digest is attached (' + $json.filename + ').\\n\\nGenerated from ' + $('Digest settings').first().json.feedUrl }}",
+        "options": {
+          "fileAttachments": "data"
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1920,
+        0
+      ],
+      "id": "64380c74-3c37-4950-a36a-b32054bce331",
+      "name": "Email digest"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        260
+      ],
+      "id": "160e5fd2-a88f-466c-a230-0002fa0cf52f",
+      "name": "Skip empty digest"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Digest settings').first().json.fromEmail }}",
+        "toEmail": "={{ $('Digest settings').first().json.alertEmail }}",
+        "subject": "Daily RSS digest failed",
+        "emailFormat": "text",
+        "text": "={{ 'The daily RSS digest for ' + $('Digest settings').first().json.feedUrl + ' did not finish, so no digest PDF was saved or emailed today.\\n\\nReason: ' + $json.error + '\\n\\nCheck feedUrl in \"Digest settings\", the RenderDock credentials on \"Render digest PDF\" and the latest execution log, then run the workflow again.' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        260
+      ],
+      "id": "b6f3f596-2d88-498f-a8db-182732a41989",
+      "name": "Send failure alert"
     }
   ],
   "pinData": {},
@@ -210,6 +296,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Send failure alert",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -228,7 +321,25 @@
       "main": [
         [
           {
+            "node": "Has stories?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has stories?": {
+      "main": [
+        [
+          {
             "node": "Render digest PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip empty digest",
             "type": "main",
             "index": 0
           }
@@ -240,6 +351,24 @@
         [
           {
             "node": "Save PDF to disk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send failure alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save PDF to disk": {
+      "main": [
+        [
+          {
+            "node": "Email digest",
             "type": "main",
             "index": 0
           }
