@@ -39,11 +39,11 @@ const chain = (names) =>
 		]),
 	);
 
-const workflow = (name, seed, nodes, chainNames) => ({
+const workflow = (name, seed, nodes, connections) => ({
 	name,
 	nodes,
 	pinData: {},
-	connections: chain(chainNames),
+	connections: Array.isArray(connections) ? chain(connections) : connections,
 	active: false,
 	settings: { executionOrder: 'v1' },
 	versionId: nodeId(`version:${seed}`),
@@ -56,24 +56,55 @@ const workflow = (name, seed, nodes, chainNames) => ({
 // ---------------------------------------------------------------------------
 
 const invoiceNote = `### How it works
-This workflow turns a simple web form into a branded PDF invoice. When someone submits the form (invoice number, client, line item, quantity, unit price), the workflow merges the form data with your seller details from "Invoice settings", calculates subtotal, tax and total in the "Build invoice data" code node, and asks RenderDock to render a print-ready A4 PDF using a built-in Handlebars invoice template. The finished file is saved to the folder you set in "Invoice settings".
+This workflow turns a web form into a branded PDF invoice and emails it to the client. The "Invoice request form" collects the invoice number, client details and line items: one main item plus optional extra lines, one per line as description | quantity | unit price. "Invoice settings" holds the seller details, currency, tax rate, due days, payment terms and output folder you edit once. "Build invoice data" parses the line items, checks the request, calculates subtotal, tax and total, and prepares the data for the Handlebars invoice template. Valid requests are rendered to a print-ready A4 PDF by RenderDock, saved to your output folder and emailed to the client as an attachment. Invalid requests end on a page that lists the fields to fix; render or email failures end on a page that explains what happened.
 
 ### Setup
 1. Install the community node n8n-nodes-renderdock (tested with v${RENDERDOCK_VERSION_TESTED}; verified community node, available on n8n Cloud and self-hosted).
-2. Get a free API key at https://renderdock.dev (200 renders/month) and create RenderDock API credentials in the "Render invoice PDF" node.
-3. Open "Invoice settings" and replace the seller name, tagline, address, email, website, currency code (ISO 4217), tax rate, payment terms and output folder. The output folder must exist and be inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, e.g. /home/node/.n8n-files/renderdock-out). Create it before the first run.
-4. Open the Form Trigger URL or submit the form, and check the PDF in the output folder.
+2. Get a free API key at https://renderdock.dev (200 renders/month) and add RenderDock API credentials to "Render invoice PDF".
+3. Connect SMTP credentials to "Email invoice to client".
+4. Open "Invoice settings" and replace the seller details, currency, tax rate, due days and output folder. The output folder must exist inside n8n's allowed directory (~/.n8n-files by default; on the official Docker image that is /home/node/.n8n-files, for example /home/node/.n8n-files/renderdock-out).
+5. Submit the form with valid data and check the PDF, the email and the completion page. Submit quantity 0 to see the error page.
 
 ### Customization
-Add form fields to capture more line items, or replace the form with a Google Sheets trigger to generate invoices from rows. On n8n Cloud, replace the final disk node with Gmail, Google Drive or Send Email (the PDF binary property is named "data").`;
+Add form fields for your invoice layout, change the email subject or body, or replace "Save PDF to disk" with Google Drive on n8n Cloud.`;
 
 const INVOICE_CODE = `// Merge the submitted form fields with the settings coming from "Invoice settings".
 const d = $input.first().json;
 
-const quantity = Number(d.quantity) || 1;
-const unitPrice = Number(d.unitPrice) || 0;
-const taxRate = Number(d.taxRate) || 0;
+const quantity = Number(d.quantity);
+const unitPrice = Number(d.unitPrice);
+const taxRate = Number(d.taxRate);
+const dueDays = Number(d.dueDays);
 const currency = String(d.currency || 'USD');
+const problems = [];
+
+const filled = (value) => value !== undefined && value !== null && String(value).trim() !== '';
+
+if (!filled(d.invoiceNumber)) problems.push('Invoice number is required.');
+if (!filled(d.clientName)) problems.push('Client name is required.');
+const clientEmail = String(d.clientEmail || '').trim();
+if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(clientEmail)) problems.push('A valid client email is required.');
+if (!filled(d.description)) problems.push('Line item description is required.');
+if (!Number.isFinite(quantity) || quantity <= 0) problems.push('Quantity must be a positive number.');
+if (!Number.isFinite(unitPrice) || unitPrice < 0) problems.push('Unit price must be zero or more.');
+if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) problems.push('Tax rate must be between 0 and 100.');
+if (!Number.isFinite(dueDays) || dueDays < 0) problems.push('Due days must be zero or more.');
+
+// Optional extra line items: one per line as "description | quantity | unit price".
+const extraItems = [];
+const extraRaw = String(d.extraItems || '').trim();
+if (extraRaw) {
+  extraRaw.split(/\\r?\\n/).filter((line) => line.trim()).forEach((line, index) => {
+    const parts = line.split('|').map((part) => part.trim());
+    const qty = Number(parts[1]);
+    const price = Number(parts[2]);
+    if (parts.length !== 3 || !parts[0] || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) {
+      problems.push('Extra line ' + (index + 1) + ': use "description | quantity | unit price".');
+      return;
+    }
+    extraItems.push({ description: parts[0], quantity: qty, unitPrice: price });
+  });
+}
 
 const money = (value) => {
   try {
@@ -83,17 +114,39 @@ const money = (value) => {
   }
 };
 
-const subtotal = quantity * unitPrice;
-const tax = subtotal * taxRate / 100;
-const total = subtotal + tax;
+const rawItems = [
+  {
+    description: String(d.description || ''),
+    quantity: Number.isFinite(quantity) ? quantity : 1,
+    unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
+  },
+].concat(extraItems);
+
+let subtotalValue = 0;
+const items = rawItems.map((item) => {
+  const amount = item.quantity * item.unitPrice;
+  subtotalValue += amount;
+  return {
+    description: item.description,
+    quantity: String(item.quantity),
+    unitPrice: money(item.unitPrice),
+    amount: money(amount),
+  };
+});
+
+const safeTaxRate = Number.isFinite(taxRate) ? taxRate : 0;
+const taxValue = subtotalValue * safeTaxRate / 100;
+const totalValue = subtotalValue + taxValue;
 
 const issuedDate = new Date();
-const dueDate = new Date(issuedDate.getTime() + 14 * 24 * 60 * 60 * 1000);
+const dueDate = new Date(issuedDate.getTime() + (Number.isFinite(dueDays) ? dueDays : 14) * 24 * 60 * 60 * 1000);
 const fmtDate = (date) => date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
 return [{
   json: {
-    number: String(d.invoiceNumber),
+    valid: problems.length === 0,
+    problems,
+    number: String(d.invoiceNumber || ''),
     issued: fmtDate(issuedDate),
     dueDate: fmtDate(dueDate),
     seller: {
@@ -104,61 +157,72 @@ return [{
       website: d.sellerWebsite,
     },
     buyer: {
-      name: d.clientName,
-      email: d.clientEmail || '',
+      name: d.clientName || '',
+      email: clientEmail,
     },
-    items: [{
-      description: d.description,
-      quantity: String(quantity),
-      unitPrice: money(unitPrice),
-      amount: money(subtotal),
-    }],
-    subtotal: money(subtotal),
+    clientEmail,
+    items,
+    subtotal: money(subtotalValue),
     taxLabel: 'Tax',
-    taxRate: taxRate + '%',
-    tax: tax > 0 ? money(tax) : '',
-    total: money(total),
+    taxRate: safeTaxRate + '%',
+    tax: taxValue > 0 ? money(taxValue) : '',
+    total: money(totalValue),
     paymentTerms: d.paymentTerms || '',
   },
 }];`;
+
+const formEndingNode = (seed, name, position, title, message) => ({
+	parameters: {
+		operation: 'completion',
+		respondWith: 'text',
+		completionTitle: title,
+		completionMessage: message,
+		options: {},
+	},
+	type: 'n8n-nodes-base.form',
+	typeVersion: 2.5,
+	position,
+	id: nodeId(seed),
+	name,
+});
 
 const invoiceWorkflow = workflow(
 	'Invoice PDF from form submission',
 	'invoice',
 	[
-		sticky('invoice:overview', 'Overview note', [0, -560], 640, 440, 1, invoiceNote),
+		sticky('invoice:overview', 'Overview note', [0, -740], 760, 540, 1, invoiceNote),
 		sticky(
 			'invoice:section-collect',
 			'Section note - collect',
-			[0, -115],
-			500,
-			100,
+			[0, -130],
+			480,
+			110,
 			7,
-			'## Collect invoice details\nForm Trigger collects the invoice fields. Invoice settings holds the seller details and defaults you edit.',
+			'## Collect the invoice request\nForm Trigger collects the fields. Invoice settings holds the seller details, tax rate, due days, payment terms and output folder.',
+		),
+		sticky(
+			'invoice:section-build',
+			'Section note - validate',
+			[480, -130],
+			480,
+			110,
+			7,
+			'## Validate and build the invoice\nCode parses extra line items, checks the input and calculates totals. Invalid requests end on a page that lists what to fix.',
 		),
 		sticky(
 			'invoice:section-render',
 			'Section note - render',
-			[520, -115],
-			500,
-			100,
+			[960, -130],
+			760,
+			110,
 			7,
-			'## Build and render the invoice\nCode calculates totals and currency formats. RenderDock renders the Handlebars invoice template as a PDF.',
-		),
-		sticky(
-			'invoice:section-save',
-			'Section note - save',
-			[1040, -115],
-			320,
-			100,
-			7,
-			'## Save the PDF\nThe rendered PDF binary is written to the output folder set in Invoice settings.',
+			'## Render, save and email\nRenderDock renders the Handlebars template to PDF, the file is saved and emailed to the client. Render and email failures end on their own explanation pages.',
 		),
 		{
 			parameters: {
 				formTitle: 'Invoice request',
 				formDescription:
-					'Enter the invoice details. Submitting the form renders a branded PDF invoice.',
+					'Enter the invoice details. Submitting the form renders a branded PDF invoice and emails it to the client.',
 				formFields: {
 					values: [
 						{
@@ -178,6 +242,7 @@ const invoiceWorkflow = workflow(
 							fieldLabel: 'Client email',
 							placeholder: 'client@example.com',
 							fieldType: 'email',
+							requiredField: true,
 						},
 						{
 							fieldName: 'description',
@@ -199,9 +264,14 @@ const invoiceWorkflow = workflow(
 							placeholder: '1200',
 							requiredField: true,
 						},
+						{
+							fieldName: 'extraItems',
+							fieldLabel: 'Extra line items (optional)',
+							fieldType: 'textarea',
+							placeholder: 'Web audit | 1 | 250 - one per line: description | quantity | unit price',
+						},
 					],
 				},
-				responseMode: 'onReceived',
 				options: {},
 			},
 			type: 'n8n-nodes-base.formTrigger',
@@ -258,6 +328,12 @@ const invoiceWorkflow = workflow(
 							type: 'number',
 						},
 						{
+							id: nodeId('invoice:assign:dueDays'),
+							name: 'dueDays',
+							value: '14',
+							type: 'number',
+						},
+						{
 							id: nodeId('invoice:assign:paymentTerms'),
 							name: 'paymentTerms',
 							value: 'Bank transfer within 14 days.',
@@ -276,7 +352,7 @@ const invoiceWorkflow = workflow(
 			},
 			type: 'n8n-nodes-base.set',
 			typeVersion: 3.4,
-			position: [260, 0],
+			position: [240, 0],
 			id: nodeId('invoice:settings'),
 			name: 'Invoice settings',
 		},
@@ -287,9 +363,31 @@ const invoiceWorkflow = workflow(
 			},
 			type: 'n8n-nodes-base.code',
 			typeVersion: 2,
-			position: [520, 0],
+			position: [480, 0],
 			id: nodeId('invoice:code'),
 			name: 'Build invoice data',
+		},
+		{
+			parameters: {
+				conditions: {
+					options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+					conditions: [
+						{
+							id: nodeId('invoice:if:valid'),
+							leftValue: '={{ $json.valid }}',
+							rightValue: '',
+							operator: { type: 'boolean', operation: 'true', singleValue: true },
+						},
+					],
+					combinator: 'and',
+				},
+				options: {},
+			},
+			type: 'n8n-nodes-base.if',
+			typeVersion: 2.4,
+			position: [720, 0],
+			id: nodeId('invoice:if'),
+			name: 'Request valid?',
 		},
 		{
 			parameters: {
@@ -302,26 +400,95 @@ const invoiceWorkflow = workflow(
 			},
 			type: RENDERDOCK,
 			typeVersion: 1,
-			position: [780, 0],
+			position: [960, 0],
 			id: nodeId('invoice:renderdock'),
 			name: 'Render invoice PDF',
+			onError: 'continueErrorOutput',
 		},
 		{
 			parameters: {
 				operation: 'write',
-				fileName:
-					"={{ $('Invoice settings').first().json.outputFolder + '/' + $json.filename }}",
+				fileName: "={{ $('Invoice settings').first().json.outputFolder + '/' + $json.filename }}",
 				dataPropertyName: 'data',
 				options: {},
 			},
 			type: 'n8n-nodes-base.readWriteFile',
 			typeVersion: 1.1,
-			position: [1040, 0],
+			position: [1200, 0],
 			id: nodeId('invoice:save'),
 			name: 'Save PDF to disk',
 		},
+		{
+			parameters: {
+				fromEmail:
+					"={{ $('Invoice settings').first().json.sellerName + ' <' + $('Invoice settings').first().json.sellerEmail + '>' }}",
+				toEmail: "={{ $('Build invoice data').first().json.clientEmail }}",
+				subject:
+					"={{ 'Invoice ' + $('Build invoice data').first().json.number + ' from ' + $('Invoice settings').first().json.sellerName }}",
+				emailFormat: 'text',
+				text: "={{ 'Hello ' + $('Build invoice data').first().json.buyer.name + ',\\n\\nPlease find attached invoice ' + $('Build invoice data').first().json.number + ' for ' + $('Build invoice data').first().json.total + ', due ' + $('Build invoice data').first().json.dueDate + '.\\n\\n' + $('Invoice settings').first().json.paymentTerms + '\\n\\nThank you,\\n' + $('Invoice settings').first().json.sellerName }}",
+				options: { fileAttachments: 'data' },
+			},
+			type: 'n8n-nodes-base.emailSend',
+			typeVersion: 2.1,
+			position: [1440, 0],
+			id: nodeId('invoice:email'),
+			name: 'Email invoice to client',
+			onError: 'continueErrorOutput',
+		},
+		formEndingNode(
+			'invoice:end-sent',
+			'Show invoice sent',
+			[1680, 0],
+			"=Invoice {{ $('Build invoice data').first().json.number }} sent",
+			"=An email with the PDF invoice was sent to {{ $('Build invoice data').first().json.clientEmail }}. The file was saved to {{ $('Save PDF to disk').first().json.fileName }}.",
+		),
+		formEndingNode(
+			'invoice:end-invalid',
+			'Show request error',
+			[720, 260],
+			'Invoice not created',
+			"={{ 'Nothing was rendered or sent. Fix these fields and submit the form again: ' + $json.problems.join(' ') }}",
+		),
+		formEndingNode(
+			'invoice:end-render-error',
+			'Show render error',
+			[960, 260],
+			'Could not render the invoice',
+			'RenderDock could not render the PDF, so nothing was saved or emailed. Check the RenderDock API credentials and your RenderDock account, then submit the form again.',
+		),
+		formEndingNode(
+			'invoice:end-email-error',
+			'Show email warning',
+			[1440, 260],
+			'Invoice saved, but the email was not sent',
+			"=Invoice {{ $('Build invoice data').first().json.number }} was rendered and saved to {{ $('Save PDF to disk').first().json.fileName }}, but the email to {{ $('Build invoice data').first().json.clientEmail }} could not be sent. Check the SMTP credential on \"Email invoice to client\", then send the PDF manually.",
+		),
 	],
-	['Invoice request form', 'Invoice settings', 'Build invoice data', 'Render invoice PDF', 'Save PDF to disk'],
+	{
+		'Invoice request form': { main: [[{ node: 'Invoice settings', type: 'main', index: 0 }]] },
+		'Invoice settings': { main: [[{ node: 'Build invoice data', type: 'main', index: 0 }]] },
+		'Build invoice data': { main: [[{ node: 'Request valid?', type: 'main', index: 0 }]] },
+		'Request valid?': {
+			main: [
+				[{ node: 'Render invoice PDF', type: 'main', index: 0 }],
+				[{ node: 'Show request error', type: 'main', index: 0 }],
+			],
+		},
+		'Render invoice PDF': {
+			main: [
+				[{ node: 'Save PDF to disk', type: 'main', index: 0 }],
+				[{ node: 'Show render error', type: 'main', index: 0 }],
+			],
+		},
+		'Save PDF to disk': { main: [[{ node: 'Email invoice to client', type: 'main', index: 0 }]] },
+		'Email invoice to client': {
+			main: [
+				[{ node: 'Show invoice sent', type: 'main', index: 0 }],
+				[{ node: 'Show email warning', type: 'main', index: 0 }],
+			],
+		},
+	},
 );
 
 // ---------------------------------------------------------------------------
