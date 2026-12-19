@@ -218,6 +218,15 @@ const invoiceWorkflow = workflow(
 			7,
 			'## Render, save and email\nRenderDock renders the Handlebars template to PDF, the file is saved and emailed to the client. Render and email failures end on their own explanation pages.',
 		),
+		sticky(
+			'invoice:video',
+			'Video walkthrough',
+			[800, -740],
+			360,
+			250,
+			4,
+			'### Video walkthrough\n@[youtube](RUginIbuRw8)',
+		),
 		{
 			parameters: {
 				formTitle: 'Invoice request',

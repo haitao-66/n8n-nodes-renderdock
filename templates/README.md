@@ -14,12 +14,17 @@ descriptive node names, placeholder-only values, no credentials or personal data
 
 Screenshots (taken from a local n8n 2.48.5 instance) are in `screenshots/`.
 
+Template 01 embeds a 4:28 walkthrough video: https://youtu.be/RUginIbuRw8 — also referenced by
+the "Video walkthrough" sticky note (`@[youtube](RUginIbuRw8)`) in
+`01-invoice-from-form.json`.
+
 Template 01 was rejected on 2026-12-18 as "too basic to meet our publishing criteria". Version 2
 was rebuilt as a complete invoice flow: optional extra line items (`description | quantity | unit
 price` per line), input validation with a form error page, PDF email delivery with the invoice
 attached, and error pages for RenderDock and SMTP failures. Templates 02 and 03 were rebuilt the
 same day in the same style — empty-input/validation branches, an email delivery step and failure
-alert emails — so they meet the same review bar.
+alert emails — so they meet the same review bar. Per the reviewer's suggestion, template 01 v2 was
+resubmitted on 2026-12-19 with the walkthrough video embedded as a sticky note on the canvas.
 
 ## What the templates document
 

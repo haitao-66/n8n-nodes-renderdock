@@ -67,6 +67,22 @@
     },
     {
       "parameters": {
+        "content": "### Video walkthrough\n@[youtube](RUginIbuRw8)",
+        "height": 250,
+        "width": 360,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        800,
+        -740
+      ],
+      "id": "5b8d279a-a5d8-49a0-afba-b5a6866b5b01",
+      "name": "Video walkthrough"
+    },
+    {
+      "parameters": {
         "formTitle": "Invoice request",
         "formDescription": "Enter the invoice details. Submitting the form renders a branded PDF invoice and emails it to the client.",
         "formFields": {
